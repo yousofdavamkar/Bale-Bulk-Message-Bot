@@ -9,13 +9,30 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bale_bulk_message_bot}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
 
   backend:
+    image: bale-bulk-message-bot-backend:latest
     build:
       context: ./backend
     environment:
@@ -25,15 +42,23 @@ services:
       SECRET_KEY: ${SECRET_KEY:-change-me}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-change-me-change-me=}
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     expose:
       - "8000"
 
   worker:
-    build:
-      context: ./backend
-    command: [ "celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=INFO" ]
+    image: bale-bulk-message-bot-backend:latest
+    command:
+      [
+        "celery",
+        "-A",
+        "app.workers.celery_app:celery_app",
+        "worker",
+        "--loglevel=INFO",
+      ]
     environment:
       POSTGRES_DSN: ${POSTGRES_DSN:-postgresql+psycopg://postgres:postgres@db:5432/bale_bulk_message_bot}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -41,8 +66,10 @@ services:
       SECRET_KEY: ${SECRET_KEY:-change-me}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-change-me-change-me=}
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   frontend:
     build:
@@ -50,15 +77,18 @@ services:
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost/api/v1}
     depends_on:
-      - backend
+      backend:
+        condition: service_started
     expose:
       - "3000"
 
   nginx:
     image: nginx:1.27-alpine
     depends_on:
-      - frontend
-      - backend
+      frontend:
+        condition: service_started
+      backend:
+        condition: service_started
     ports:
       - "80:80"
     volumes:
