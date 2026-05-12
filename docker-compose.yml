@@ -1,98 +1,37 @@
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-bale_bulk_message_bot}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bale_bulk_message_bot}",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 10s
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 5s
-
-  backend:
-    image: bale-bulk-message-bot-backend:latest
-    build:
-      context: ./backend
-    environment:
-      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql+psycopg://postgres:postgres@db:5432/bale_bulk_message_bot}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      RESULT_BACKEND_URL: ${RESULT_BACKEND_URL:-redis://redis:6379/1}
-      SECRET_KEY: ${SECRET_KEY:-change-me}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-change-me-change-me=}
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    expose:
-      - "8000"
-
-  worker:
-    image: bale-bulk-message-bot-backend:latest
-    command:
-      [
-        "celery",
-        "-A",
-        "app.workers.celery_app:celery_app",
-        "worker",
-        "--loglevel=INFO",
-      ]
-    environment:
-      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql+psycopg://postgres:postgres@db:5432/bale_bulk_message_bot}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      RESULT_BACKEND_URL: ${RESULT_BACKEND_URL:-redis://redis:6379/1}
-      SECRET_KEY: ${SECRET_KEY:-change-me}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-change-me-change-me-change-me=}
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  frontend:
-    build:
-      context: ./frontend
-    environment:
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost/api/v1}
-    depends_on:
-      backend:
-        condition: service_started
-    expose:
-      - "3000"
-
-  nginx:
-    image: nginx:1.27-alpine
-    depends_on:
-      frontend:
-        condition: service_started
-      backend:
-        condition: service_started
-    ports:
-      - "80:80"
-    volumes:
-      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-
-volumes:
-  postgres_data:
+    coolify:
+        container_name: coolify
+        restart: always
+        working_dir: /var/www/html
+        extra_hosts:
+            - host.docker.internal:host-gateway
+        networks:
+            - coolify
+        depends_on:
+            - postgres
+            - redis
+            - soketi
+    postgres:
+        image: postgres:15-alpine
+        container_name: coolify-db
+        restart: always
+        networks:
+            - coolify
+    redis:
+        image: redis:7-alpine
+        container_name: coolify-redis
+        restart: always
+        networks:
+            - coolify
+    soketi:
+        container_name: coolify-realtime
+        extra_hosts:
+            - host.docker.internal:host-gateway
+        restart: always
+        networks:
+            - coolify
+networks:
+    coolify:
+        name: coolify
+        driver: bridge
+        external: false
